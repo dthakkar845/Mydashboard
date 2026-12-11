@@ -21,7 +21,7 @@
 </head>
 <body>
 <div id="clockwrap"><span id="clock">--:--</span><span id="ampm"></span></div>
-<div id="date"></div>
+<div id="date"><span id="dtext"></span></div>
 <div id="dim"></div>
 
 <script>
@@ -42,43 +42,33 @@ function pad(n) { return n < 10 ? "0" + n : "" + n; }
 
 var lastText = "";
 
-// Grow the clock until it fills the screen width and most of the available height
+// Size the clock and date by measuring the actual text, then scale to fit
 function fit() {
   var w = window.innerWidth || document.documentElement.clientWidth;
   var h = window.innerHeight || document.documentElement.clientHeight;
   var margin = w * 0.03;
+  var targetW = w - margin * 2;
 
-  // Date line: one line, sized to the screen width but not too tall
-  var date = $("date");
-  var ds = Math.min(h * 0.13, w * 0.14), tries = 0;
-  date.style.fontSize = ds + "px";
+  // Date line: one line, as wide as the screen allows, capped by height
+  var date = $("date"), dtext = $("dtext");
   date.style.paddingBottom = (h * 0.04) + "px";
-  while (date.scrollWidth > w - margin * 2 && ds > 10 && tries < 40) {
-    ds = ds * 0.94; date.style.fontSize = ds + "px"; tries++;
-  }
+  date.style.fontSize = "100px";
+  var dw = dtext.offsetWidth || 1;
+  var ds = Math.min(100 * targetW / dw, h * 0.13);
+  date.style.fontSize = ds + "px";
   var dateH = date.offsetHeight;
 
-  // Clock: fit width, then cap by available height
+  // Clock: digits plus AM/PM measured together
   var wrap = $("clockwrap"), clock = $("clock"), ampm = $("ampm");
-  var availH = h - dateH - h * 0.04;
-  var size = Math.min(w / 3.4, availH * 0.95);
-  tries = 0;
-  function apply(s) {
-    clock.style.fontSize = s + "px";
-    ampm.style.fontSize = (s * AMPM_SIZE) + "px";
-  }
-  apply(size);
-  while (wrap.scrollWidth > w - margin * 2 && size > 20 && tries < 60) {
-    size = size * 0.96; apply(size); tries++;
-  }
-  // grow if there is room (short text like 1:05)
-  tries = 0;
-  while (wrap.scrollWidth < w - margin * 2 && size * 1.04 < availH * 0.95 && tries < 60) {
-    var next = size * 1.04; apply(next);
-    if (wrap.scrollWidth > w - margin * 2) { apply(size); break; }
-    size = next; tries++;
-  }
-  // centre the clock vertically in the space above the date
+  var availH = h - dateH - h * 0.02;
+  clock.style.fontSize = "100px";
+  ampm.style.fontSize = (100 * AMPM_SIZE) + "px";
+  var cw = clock.offsetWidth + ampm.offsetWidth || 1;
+  var size = Math.min(100 * targetW / cw, availH * 0.9);
+  clock.style.fontSize = size + "px";
+  ampm.style.fontSize = (size * AMPM_SIZE) + "px";
+
+  // Centre the clock vertically in the space above the date
   var clockH = wrap.offsetHeight;
   wrap.style.top = Math.max(0, (availH - clockH) / 2) + "px";
 }
@@ -89,7 +79,7 @@ function tick() {
   $("clock").textContent = h12 + ":" + pad(n.getMinutes());
   $("clock").style.color = CLOCK_COLOR;
   $("ampm").textContent = h < 12 ? "AM" : "PM";
-  $("date").textContent = DAYS[n.getDay()] + " " + (n.getMonth() + 1) + "/" + n.getDate() + "/" + n.getFullYear();
+  $("dtext").textContent = DAYS[n.getDay()] + " " + (n.getMonth() + 1) + "/" + n.getDate() + "/" + n.getFullYear();
   if (text.length !== lastText.length) { fit(); }   // digit count changed (e.g. 9:59 -> 10:00)
   lastText = text;
   var night = (NIGHT_START > NIGHT_END) ? (h >= NIGHT_START || h < NIGHT_END) : (h >= NIGHT_START && h < NIGHT_END);

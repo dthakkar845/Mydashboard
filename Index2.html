@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Big Clock Display</title>
+<meta name="claude:search" content="A full-screen digital clock with the weather for Wesley Chapel FL and New City NY between the time and the date. Large thin white digits on black, dims at night.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Clock">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#000; color:#fff;
+    font-family:-apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; overflow:hidden; }
+  #clockwrap { position:absolute; left:0; right:0; top:0; text-align:center; white-space:nowrap; }
+  #clock { font-weight:275; line-height:1; letter-spacing:-0.02em; }
+  #ampm { font-weight:275; margin-left:0.1em; }
+  #wx { position:absolute; left:0; right:0; white-space:nowrap; display:flex; }
+  .card { flex:1 1 50%; width:50%; text-align:center; line-height:1.1; }
+  .city { font-size:0.9em; color:#9fd0f0; font-weight:400; }
+  .row { display:block; white-space:nowrap; }
+  .icon { font-size:2.2em; vertical-align:middle; }
+  .temp { font-size:2.6em; font-weight:300; vertical-align:middle; margin:0 0.1em; }
+  .hl { display:inline-block; vertical-align:middle; text-align:left; font-size:0.9em; line-height:1.25; color:#cfd8e0; }
+  .cond { font-size:0.9em; color:#cfd8e0; font-weight:300; }
+  #date { position:absolute; left:0; right:0; bottom:0; text-align:center; white-space:nowrap;
+    color:#fff; font-weight:275; }
+  #dim { position:fixed; left:0; top:0; right:0; bottom:0; background:#000; opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="clockwrap"><span id="clock">--:--</span><span id="ampm"></span></div>
+<div id="wx">
+  <div class="card" id="c0"><div class="city">Wesley Chapel, FL</div><span class="row"><span class="icon" id="i0"></span><span class="temp" id="t0">--°</span><span class="hl" id="h0"></span></span><div class="cond" id="d0">&nbsp;</div></div>
+  <div class="card" id="c1"><div class="city">New City, NY</div><span class="row"><span class="icon" id="i1"></span><span class="temp" id="t1">--°</span><span class="hl" id="h1"></span></span><div class="cond" id="d1">&nbsp;</div></div>
+</div>
+<div id="date"><span id="dtext"></span></div>
+<div id="dim"></div>
+
+<script>
+// ===== SETTINGS (edit these) =====
+var CLOCK_SCALE = 0.9;  // 1 = biggest possible clock, 0.9 = 10% smaller
+var WEATHER_SIZE = 1;   // 1 = normal, 1.2 = 20% bigger weather, 0.8 = smaller
+var NIGHT_START = 22;   // 10 PM: screen dims
+var NIGHT_END = 6;      // 6 AM: back to normal
+var NIGHT_DIM = 0.3;    // 0 = no dimming, 1 = black
+var CLOCK_COLOR = "#ffffff";
+var AMPM_SIZE = 0.34;   // AM/PM size compared with the digits
+var PLACES = [
+  { lat: 28.2397, lon: -82.3279 },   // Wesley Chapel, FL
+  { lat: 41.1476, lon: -73.9893 }    // New City, NY
+];
+var REFRESH_MINUTES = 20;
+// =================================
+
+var DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function $(id) { return document.getElementById(id); }
+function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+// weather code -> [day icon, night icon, text]
+function wcode(c, day) {
+  var D = !!day;
+  if (c === 0) return [D ? "☀️" : "🌙", "Clear"];
+  if (c === 1) return [D ? "🌤️" : "🌙", "Mostly clear"];
+  if (c === 2) return [D ? "⛅" : "☁️", "Partly cloudy"];
+  if (c === 3) return ["☁️", "Overcast"];
+  if (c === 45 || c === 48) return ["🌫️", "Fog"];
+  if (c >= 51 && c <= 57) return ["🌦️", "Drizzle"];
+  if (c >= 61 && c <= 67) return ["🌧️", "Rain"];
+  if (c >= 71 && c <= 77) return ["🌨️", "Snow"];
+  if (c >= 80 && c <= 82) return ["🌧️", "Showers"];
+  if (c === 85 || c === 86) return ["🌨️", "Snow showers"];
+  if (c >= 95) return ["⛈️", "Thunderstorms"];
+  return ["☁️", ""];
+}
+
+function loadWeather(i) {
+  var p = PLACES[i];
+  var url = "https://api.open-meteo.com/v1/forecast?latitude=" + p.lat + "&longitude=" + p.lon +
+    "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min" +
+    "&temperature_unit=fahrenheit&timezone=auto&forecast_days=1";
+  var x = new XMLHttpRequest();
+  x.open("GET", url, true);
+  x.timeout = 20000;
+  x.onload = function () {
+    try {
+      var j = JSON.parse(x.responseText);
+      var w = wcode(j.current.weather_code, j.current.is_day);
+      $("i" + i).textContent = w[0];
+      $("t" + i).textContent = Math.round(j.current.temperature_2m) + "°";
+      $("h" + i).innerHTML = "H " + Math.round(j.daily.temperature_2m_max[0]) + "°<br>L " + Math.round(j.daily.temperature_2m_min[0]) + "°";
+      $("d" + i).textContent = w[1];
+      fit();
+    } catch (e) {}
+  };
+  x.send();
+}
+function loadAll() { for (var i = 0; i < PLACES.length; i++) { loadWeather(i); } }
+
+var lastText = "";
+
+function fit() {
+  var w = window.innerWidth || document.documentElement.clientWidth;
+  var h = window.innerHeight || document.documentElement.clientHeight;
+  var margin = w * 0.03;
+
+  // Date line
+  var date = $("date");
+  var ds = Math.min(h * 0.10, w * 0.12), tries = 0;
+  date.style.fontSize = ds + "px";
+  date.style.paddingBottom = (h * 0.03) + "px";
+  while ($("dtext").offsetWidth > w - margin * 2 && ds > 10 && tries < 40) {
+    ds = ds * 0.94; date.style.fontSize = ds + "px"; tries++;
+  }
+  var dateH = date.offsetHeight;
+
+  // Weather band (sits just above the date)
+  var wx = $("wx");
+  var u = Math.min(h * 0.045, w * 0.032) * WEATHER_SIZE;
+  wx.style.fontSize = u + "px";
+  var wxH = wx.offsetHeight;
+  wx.style.bottom = (dateH + h * 0.02) + "px";
+
+  // Clock: whatever room is left above the weather
+  var availH = h - dateH - h * 0.02 - wxH - h * 0.02;
+  var wrap = $("clockwrap"), clock = $("clock"), ampm = $("ampm");
+  function apply(s) {
+    clock.style.fontSize = s + "px";
+    ampm.style.fontSize = (s * AMPM_SIZE) + "px";
+  }
+  apply(100);
+  var w100 = clock.offsetWidth + ampm.offsetWidth;
+  var size = Math.min((w - margin * 2) / w100 * 100, availH * 0.95) * CLOCK_SCALE;
+  apply(size);
+  var clockH = wrap.offsetHeight;
+  wrap.style.top = Math.max(0, (availH - clockH) / 2) + "px";
+}
+
+function tick() {
+  var n = new Date(), h = n.getHours(), h12 = h % 12 === 0 ? 12 : h % 12;
+  var text = h12 + ":" + pad(n.getMinutes()) + (h < 12 ? "AM" : "PM");
+  $("clock").textContent = h12 + ":" + pad(n.getMinutes());
+  $("clock").style.color = CLOCK_COLOR;
+  $("ampm").textContent = h < 12 ? "AM" : "PM";
+  $("dtext").textContent = DAYS[n.getDay()] + " " + (n.getMonth() + 1) + "/" + n.getDate() + "/" + n.getFullYear();
+  if (text.length !== lastText.length) { fit(); }
+  lastText = text;
+  var night = (NIGHT_START > NIGHT_END) ? (h >= NIGHT_START || h < NIGHT_END) : (h >= NIGHT_START && h < NIGHT_END);
+  $("dim").style.opacity = night ? NIGHT_DIM : 0;
+}
+
+document.body.onclick = function () {
+  var d = document.documentElement;
+  var f = d.requestFullscreen || d.webkitRequestFullscreen || d.webkitRequestFullScreen;
+  if (f) { try { f.call(d); } catch (e) {} }
+};
+
+tick();
+fit();
+loadAll();
+window.onresize = fit;
+window.onorientationchange = function () { setTimeout(fit, 300); };
+setInterval(tick, 1000);
+setInterval(loadAll, REFRESH_MINUTES * 60000);
+</script>
+</body>
+</html>
